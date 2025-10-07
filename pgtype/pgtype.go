@@ -1141,7 +1141,43 @@ func (m *Map) planScan(oid uint32, formatCode int16, target any, depth int) Scan
 		}
 	}
 
+	// Fallback: applies when the type is unknown and the format is text.
+	// This supports custom enums and other user-defined types that have a text representation.
+	if dt == nil && formatCode == TextFormatCode {
+		if plan := planScanUnknownTextType(m, oid, formatCode, target, depth); plan != nil {
+			return plan
+		}
+	}
+
 	return &scanPlanFail{m: m, oid: oid, formatCode: formatCode}
+}
+
+// planScanUnknownTextType attempts to create a scan plan for unknown OIDs in text format. It
+// handles both simple types (via TextCodec) and array types (via ArrayCodec with TextCodec
+// elements).
+func planScanUnknownTextType(m *Map, oid uint32, formatCode int16, target any, depth int) ScanPlan {
+	// Try array types first (like *FlatArray[CustomEnum])
+	if arrayScanner, ok := target.(ArraySetter); ok {
+		if isNil, _ := isNilDriverValuer(target); isNil {
+			arrayScanner = reflect.New(reflect.TypeOf(target).Elem()).Interface().(ArraySetter)
+		}
+		elementType := arrayScanner.ScanIndexType()
+
+		elementScanPlan := m.planScan(0, formatCode, elementType, depth+1)
+		if _, isFail := elementScanPlan.(*scanPlanFail); !isFail {
+			return &scanPlanArrayCodec{
+				arrayCodec: &ArrayCodec{
+					ElementType: &Type{OID: 0, Codec: TextCodec{}},
+				},
+				m:          m,
+				oid:        oid,
+				formatCode: formatCode,
+			}
+		}
+	}
+
+	// For non-array types, try TextCodec directly
+	return (TextCodec{}).PlanScan(m, oid, formatCode, target)
 }
 
 func (m *Map) Scan(oid uint32, formatCode int16, src []byte, dst any) error {
@@ -1254,7 +1290,34 @@ func (m *Map) planEncode(oid uint32, format int16, value any, depth int) EncodeP
 		return &encodePlanDriverValuer{m: m, oid: oid, formatCode: format}
 	}
 
+	// Fallback: applies when the type is unknown and the format is text.
+	// This supports custom enums and other user-defined types that have a text representation.
+	if dt == nil && format == TextFormatCode {
+		return planEncodeUnknownTextType(m, oid, format, value, depth)
+	}
+
 	return nil
+}
+
+// planEncodeUnknownTextType attempts to create an encode plan for unknown OIDs in text format. It
+// handles both simple types (via TextCodec) and array types (via ArrayCodec with TextCodec
+// elements).
+func planEncodeUnknownTextType(m *Map, oid uint32, format int16, value any, depth int) EncodePlan {
+	// Try array types first (like []CustomEnum)
+	if arrayGetter, ok := value.(ArrayGetter); ok && arrayGetter.IndexType() != nil {
+		if elementPlan := m.planEncodeDepth(0, format, arrayGetter.IndexType(), depth+1); elementPlan != nil {
+			return &encodePlanArrayCodecText{
+				ac: &ArrayCodec{
+					ElementType: &Type{Codec: TextCodec{}},
+				},
+				m:   m,
+				oid: oid,
+			}
+		}
+	}
+
+	// For non-array types, try TextCodec directly
+	return (TextCodec{}).PlanEncode(m, oid, format, value)
 }
 
 type encodePlanStringToAnyTextFormat struct{}

@@ -161,6 +161,32 @@ func (TextCodec) PlanScan(m *Map, oid uint32, format int16, target any) ScanPlan
 			return scanPlanAnyToByteScanner{}
 		case TextScanner:
 			return scanPlanTextAnyToTextScanner{}
+		case *bool:
+			return scanPlanTextAnyToBool{}
+		case *int8:
+			return scanPlanTextAnyToInt8{}
+		case *int16:
+			return scanPlanTextAnyToInt16{}
+		case *int32:
+			return scanPlanTextAnyToInt32{}
+		case *int64:
+			return scanPlanTextAnyToInt64{}
+		case *int:
+			return scanPlanTextAnyToInt{}
+		case *uint8:
+			return scanPlanTextAnyToUint8{}
+		case *uint16:
+			return scanPlanTextAnyToUint16{}
+		case *uint32:
+			return scanPlanTextAnyToUint32{}
+		case *uint64:
+			return scanPlanTextAnyToUint64{}
+		case *uint:
+			return scanPlanTextAnyToUint{}
+		case *float32:
+			return scanPlanTextAnyToFloat32{}
+		case *float64:
+			return scanPlanTextAnyToFloat64{}
 		}
 	}
 
